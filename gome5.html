@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8"><title>NEO-KYOTO 2051: OMNI-BUY</title>
+    <style>
+        :root { --neon: #00ff9d; --bg: #020204; --tier2: #bd00ff; --tier3: #ffae00; }
+        body { background: var(--bg); color: var(--neon); font-family: 'Consolas', monospace; margin: 0; display: flex; height: 100vh; overflow: hidden; font-size: 12px; }
+        #left-col { width: 350px; border-right: 1px solid #1a1a1a; display: flex; flex-direction: column; background: #080808; z-index: 10; }
+        #center-col { flex: 1; position: relative; background: #000; overflow: hidden; }
+        #right-col { width: 300px; border-left: 1px solid #1a1a1a; padding: 15px; background: #080808; overflow-y: auto; }
+        .panel { padding: 15px; border-bottom: 1px solid #1a1a1a; }
+        canvas { cursor: crosshair; }
+        .stat-val { float: right; color: #fff; }
+        button { background: transparent; border: 1px solid var(--neon); color: var(--neon); padding: 8px; cursor: pointer; width: 100%; margin: 4px 0; font-family: 'Consolas'; }
+        button:hover:not(:disabled) { background: var(--neon); color: #000; box-shadow: 0 0 15px var(--neon); }
+        button:disabled { border-color: #333; color: #444; }
+        .omni-btn { border: 2px solid #fff; color: #fff; font-weight: bold; margin-bottom: 15px; }
+        .omni-btn:hover { background: #fff; color: #000; }
+        .prestige-btn { border-color: var(--tier2); color: var(--tier2); }
+        #map-overlay { position: absolute; top: 10px; left: 10px; pointer-events: none; background: rgba(0,0,0,0.8); padding: 10px; border: 1px solid #333; }
+    </style>
+</head>
+<body>
+
+<div id="left-col">
+    <div class="panel">
+        <h2 style="margin:0">NEO-KYOTO 2051</h2>
+        <div>CREDITS: <span id="cr" class="stat-val">0</span></div>
+        <div>DISTRICTS: <span id="nodes" class="stat-val">0/2500</span></div>
+        <div>PRESTIGE LVL: <span id="pr" class="stat-val">0</span></div>
+    </div>
+    
+    <div class="panel">
+        <button class="omni-btn" onclick="G.buyAll()">⚡ OMNI-ACQUISITION (BUY ALL)</button>
+        <div id="district-info">
+            <h3>DISTRICT SELECTOR</h3>
+            <p>Click the map to view data.</p>
+        </div>
+    </div>
+</div>
+
+<div id="center-col">
+    <canvas id="cityMap"></canvas>
+    <div id="map-overlay">
+        <b>NEURAL GRID MONITOR</b><br>
+        <span id="coord">Active Clusters: <span id="active-count">0</span></span>
+    </div>
+</div>
+
+<div id="right-col">
+    <h3>GLOBAL ACTIONS</h3>
+    <button onclick="G.prestige()" id="p-btn" class="prestige-btn" disabled>ASCEND (100M CREDITS)</button>
+    <button onclick="G.save()">MANUAL BACKUP</button>
+    <hr color="#111">
+    <h3>DISTRICT LOG</h3>
+    <div id="log" style="font-size:10px; color:#555; height: 300px; overflow-y: hidden;"></div>
+</div>
+
+<script>
+const canvas = document.getElementById('cityMap');
+const ctx = canvas.getContext('2d');
+const G = {
+    cr: 1000, pr: 0, mult: 1, nodes: [], sel: 0,
+    init() {
+        window.addEventListener('resize', () => this.resize());
+        this.resize();
+        for(let i=0; i<2500; i++) {
+            this.nodes.push({
+                id: i, x: i % 50, y: Math.floor(i / 50),
+                lvl: i === 0 ? 1 : 0,
+                base: (i + 1) * 5,
+                cost: Math.floor(100 * Math.pow(1.12, i))
+            });
+        }
+        canvas.addEventListener('click', (e) => this.mapClick(e));
+        setInterval(() => this.tick(), 100);
+        this.updateDistrictUI();
+    },
+    resize() {
+        canvas.width = canvas.parentElement.clientWidth;
+        canvas.height = canvas.parentElement.clientHeight;
+    },
+    tick() {
+        let income = 0;
+        let active = 0;
+        const dt = 0.1;
+        this.nodes.forEach((n, i) => {
+            if (n.lvl > 0) {
+                active++;
+                const efficiency = (i === 0 || this.nodes[i-1].lvl > 0) ? 1.0 : 0.05;
+                income += n.lvl * n.base * this.mult * efficiency * dt;
+            }
+        });
+        this.cr += income;
+        document.getElementById('cr').innerText = Math.floor(this.cr).toLocaleString();
+        document.getElementById('active-count').innerText = active;
+        document.getElementById('nodes').innerText = `${active}/2500`;
+        document.getElementById('p-btn').disabled = this.cr < 1e8;
+        this.drawMap();
+    },
+    buyAll() {
+        let boughtCount = 0;
+        // Sort briefly to buy cheapest unlocked nodes first
+        const available = this.nodes
+            .filter(n => n.cost <= this.cr)
+            .sort((a, b) => a.cost - b.cost);
+
+        available.forEach(n => {
+            if (this.cr >= n.cost) {
+                this.cr -= n.cost;
+                n.lvl++;
+                n.cost = Math.floor(n.cost * 1.5);
+                boughtCount++;
+            }
+        });
+
+        if(boughtCount > 0) {
+            this.log(`OMNI-BUY: ${boughtCount} districts upgraded.`);
+            this.updateDistrictUI();
+        }
+    },
+    drawMap() {
+        ctx.clearRect(0,0,canvas.width,canvas.height);
+        const size = Math.min(canvas.width, canvas.height) / 52;
+        this.nodes.forEach(n => {
+            if (n.lvl > 0) {
+                ctx.fillStyle = `hsl(${140 + n.lvl*5}, 80%, 40%)`;
+                if (this.sel === n.id) ctx.fillStyle = "#fff";
+            } else {
+                ctx.fillStyle = "#0a0a0f";
+            }
+            ctx.fillRect(n.x * size + 5, n.y * size + 5, size-2, size-2);
+        });
+    },
+    mapClick(e) {
+        const size = Math.min(canvas.width, canvas.height) / 52;
+        const rect = canvas.getBoundingClientRect();
+        const x = Math.floor((e.clientX - rect.left - 5) / size);
+        const y = Math.floor((e.clientY - rect.top - 5) / size);
+        if (x >= 0 && x < 50 && y >= 0 && y < 50) {
+            this.sel = y * 50 + x;
+            this.updateDistrictUI();
+        }
+    },
+    updateDistrictUI() {
+        const n = this.nodes[this.sel];
+        document.getElementById('district-info').innerHTML = `
+            <h3>SECTOR ${n.id}</h3>
+            <div>LEVEL: <span class="stat-val">${n.lvl}</span></div>
+            <div>UPGRADE: <span class="stat-val">${n.cost.toLocaleString()}c</span></div>
+            <button onclick="G.upgrade(${n.id})" ${this.cr < n.cost ? 'disabled' : ''}>ACQUIRE SECTOR</button>
+        `;
+    },
+    upgrade(id) {
+        const n = this.nodes[id];
+        if (this.cr >= n.cost) {
+            this.cr -= n.cost;
+            n.lvl++;
+            n.cost = Math.floor(n.cost * 1.5);
+            this.updateDistrictUI();
+        }
+    },
+    prestige() {
+        this.pr++; this.mult *= 5; this.cr = 1000;
+        this.nodes.forEach((n, i) => { n.lvl = i === 0 ? 1 : 0; n.cost = Math.floor(100 * Math.pow(1.12, i)); });
+        document.getElementById('pr').innerText = this.pr;
+        this.log(`ASCENSION LEVEL ${this.pr} ACHIEVED.`);
+    },
+    save() {
+        localStorage.setItem('NK_OMNI', JSON.stringify({cr: this.cr, nodes: this.nodes, pr: this.pr, mult: this.mult}));
+        this.log("TIMELINE ANCHORED.");
+    },
+    log(m) {
+        const l = document.getElementById('log');
+        l.innerHTML = `> ${m}<br>${l.innerHTML}`.slice(0, 1000);
+    }
+};
+G.init();
+</script>
+</body>
+</html>
